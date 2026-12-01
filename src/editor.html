@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtitle Editor</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1f; --muted: #6e6e73; --line: #e3e3e0;
+    --accent: #2563eb; --accent-soft: #e8efff; --warn: #c2410c; --warn-soft: #fff1e8; --ok: #15803d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --panel: #1f1f22; --ink: #ececef; --muted: #9a9aa2; --line: #333338;
+            --accent: #6b9bff; --accent-soft: #1f2a44; --warn: #fb923c; --warn-soft: #3a2416; --ok: #4ade80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line);
+           background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  #status { font-size: 13px; color: var(--muted); }
+  #status.dirty { color: var(--warn); }
+  main { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 18px; padding: 18px; align-items: start; }
+  .side { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 14px;
+          max-height: calc(100vh - 82px); overflow-y: auto; padding-bottom: 4px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .player { position: relative; background: #000; border-radius: 8px; overflow: hidden; line-height: 0; }
+  video { width: 100%; max-height: 62vh; display: block; margin: 0 auto; }
+  #overlay { position: absolute; text-align: center; pointer-events: none; }
+  #overlay .plate { display: inline-block; }
+  #overlay .ln { white-space: pre; }
+
+  .style-grid { display: grid; grid-template-columns: 96px 1fr; gap: 8px 10px; align-items: center; font-size: 13px; }
+  .style-grid > label { color: var(--muted); }
+  .style-grid .ctl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .style-grid input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .style-grid input[type=number] { width: 58px; font: inherit; color: inherit; background: var(--bg);
+                                   border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; }
+  .style-grid input[type=color] { width: 34px; height: 26px; padding: 0 2px; border: 1px solid var(--line);
+                                  border-radius: 6px; background: var(--bg); }
+  .style-grid input[type=text] { flex: 1; min-width: 0; }
+  .style-grid .sub { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted);
+                     border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
+  .style-grid .dim { opacity: .45; }
+  .row-flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select, input[type=text] { font: inherit; color: inherit; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  select, input[type=text] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  input[type=text]:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #renderLog { font-size: 12px; color: var(--muted); margin-top: 8px; word-break: break-all; line-height: 1.4; }
+  #renderLog a { color: var(--accent); }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar input[type=text] { width: 150px; }
+  .toolbar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  #cues { display: flex; flex-direction: column; gap: 8px; }
+  .cue { display: grid; grid-template-columns: 34px 128px 1fr auto; gap: 10px; align-items: start;
+         background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .cue.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .cue.bad { border-color: var(--warn); background: var(--warn-soft); }
+  .cue .num { color: var(--muted); font-size: 12px; padding-top: 6px; cursor: pointer; text-align: right; }
+  .cue .num:hover { color: var(--accent); }
+  .times { display: flex; flex-direction: column; gap: 4px; }
+  .times .t { display: flex; gap: 3px; }
+  .times input { width: 90px; font: 12px ui-monospace, SFMono-Regular, monospace; padding: 4px 6px; }
+  .times button { padding: 2px 6px; font-size: 12px; }
+  .texts { display: flex; flex-direction: column; gap: 6px; }
+  textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--bg);
+             border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-height: 34px; }
+  textarea.tr { font-size: 15px; }
+  .acts { display: grid; grid-template-columns: auto auto; gap: 4px; align-content: start; }
+  .acts button { padding: 3px 8px; font-size: 12px; white-space: nowrap; }
+  .empty { color: var(--muted); padding: 30px; text-align: center; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } .side { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Subtitle Editor</h1>
+  <span class="meta" id="meta"></span>
+  <span class="spacer"></span>
+  <span id="status">Loading…</span>
+  <button class="primary" id="saveBtn">Save <kbd>⌘S</kbd></button>
+</header>
+
+<main>
+  <div class="side">
+    <div class="card">
+      <div class="player">
+        <video id="video" src="/video" controls preload="auto"></video>
+        <div id="overlay"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Preview &amp; export</h2>
+      <div class="row-flex">
+        <select id="mode">
+          <option value="original">Original only</option>
+          <option value="bilingual">Original + translation</option>
+          <option value="translation">Translation only</option>
+        </select>
+        <label><input type="checkbox" id="soft"> Soft subtitles</label>
+        <label><input type="checkbox" id="follow" checked> Follow playback</label>
+      </div>
+      <div class="row-flex" style="margin-top:8px">
+        <button class="primary" id="renderBtn">Save &amp; render video</button>
+      </div>
+      <div id="renderLog"></div>
+    </div>
+    <div class="card">
+      <h2>Subtitle style <span id="styleStatus" style="font-weight:400"></span></h2>
+      <div class="style-grid" id="styleGrid">
+        <label for="s_font">Font</label>
+        <div class="ctl"><input type="text" id="s_font" data-key="font" list="fontList"><datalist id="fontList"></datalist></div>
+        <label for="s_font_size">Font size</label>
+        <div class="ctl"><input type="range" min="16" max="100" step="1" data-key="font_size" data-num="s_font_size"><input type="number" id="s_font_size" min="8" max="200" data-key="font_size"></div>
+        <label>Translation</label>
+        <div class="ctl"><input type="color" data-key="translation_color" title="Translation colour"><label><input type="checkbox" data-key="translation_bold"> Bold</label></div>
+        <label>Original</label>
+        <div class="ctl"><input type="color" data-key="color" title="Original colour"><label><input type="checkbox" data-key="bold"> Bold</label></div>
+        <label for="s_secondary_scale" class="bi">Original size</label>
+        <div class="ctl bi"><input type="range" min="0.4" max="1.2" step="0.05" data-key="secondary_scale" data-num="s_secondary_scale"><input type="number" id="s_secondary_scale" min="0.2" max="2" step="0.05" data-key="secondary_scale"></div>
+        <label class="bi">Line order</label>
+        <div class="ctl bi"><label><input type="checkbox" data-key="translation_first"> Translation on top</label></div>
+
+        <div class="sub">Position</div>
+        <label for="s_margin_v">From bottom</label>
+        <div class="ctl"><input type="range" min="0" max="700" step="2" data-key="margin_v" data-num="s_margin_v"><input type="number" id="s_margin_v" min="0" data-key="margin_v"></div>
+        <label for="s_margin_h">Side margins</label>
+        <div class="ctl"><input type="range" min="0" max="300" step="2" data-key="margin_h" data-num="s_margin_h"><input type="number" id="s_margin_h" min="0" data-key="margin_h"></div>
+        <label>Preset</label>
+        <div class="ctl"><label title="25% from the bottom, 15% side margins: clears the Douyin caption bar and side buttons"><input type="checkbox" data-key="douyin"> Douyin safe area</label></div>
+
+        <div class="sub">Background plate</div>
+        <label>Plate</label>
+        <div class="ctl"><label><input type="checkbox" data-key="box"> Show</label><input type="color" data-key="box_color" title="Plate colour"></div>
+        <label for="s_box_opacity" class="bx">Opacity</label>
+        <div class="ctl bx"><input type="range" min="0" max="1" step="0.05" data-key="box_opacity" data-num="s_box_opacity"><input type="number" id="s_box_opacity" min="0" max="1" step="0.05" data-key="box_opacity"></div>
+        <label for="s_box_padding_x" class="bx">Padding L/R</label>
+        <div class="ctl bx"><input type="range" min="0" max="150" step="1" data-key="box_padding_x" data-num="s_box_padding_x"><input type="number" id="s_box_padding_x" min="0" data-key="box_padding_x"></div>
+        <label for="s_box_padding" class="bx">Padding T/B</label>
+        <div class="ctl bx"><input type="range" min="0" max="80" step="1" data-key="box_padding" data-num="s_box_padding"><input type="number" id="s_box_padding" min="0" data-key="box_padding"></div>
+        <label for="s_outline" class="ol">Outline</label>
+        <div class="ctl ol"><input type="range" min="0" max="8" step="0.5" data-key="outline" data-num="s_outline"><input type="number" id="s_outline" min="0" max="20" step="0.5" data-key="outline"></div>
+      </div>
+    </div>
+    <div class="card hint">
+      Press <kbd>Enter</kbd> in a text box to force a line break there.<br>
+      Click a cue number to jump to it; <b>⇤ / ⇥</b> set start / end to the current playback time.<br>
+      Time format <kbd>mm:ss.cc</kbd>, e.g. <kbd>01:23.45</kbd>.<br>
+      <kbd>Space</kbd> plays/pauses (outside text fields); <kbd>⌘/Ctrl S</kbd> saves.<br>
+      After fixing the original text, click <b>Retranslate</b> to translate that cue again.
+    </div>
+  </div>
+
+  <section>
+    <div class="toolbar">
+      <input type="text" id="findText" placeholder="Find">
+      <input type="text" id="replText" placeholder="Replace with">
+      <select id="findScope">
+        <option value="both">Original &amp; translation</option>
+        <option value="text">Original only</option>
+        <option value="translation">Translation only</option>
+      </select>
+      <button id="replaceBtn">Replace all</button>
+      <span class="sep"></span>
+      <button id="retransAllBtn">Retranslate all</button>
+    </div>
+    <div id="cues"><div class="empty">Loading…</div></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const video = $("video"), overlay = $("overlay"), list = $("cues");
+let cues = [], style = null, dirty = false, activeIdx = -1, isCjkTarget = false;
+
+// ---------- time helpers
+function fmt(t) {
+  t = Math.max(0, t);
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return String(m).padStart(2, "0") + ":" + s.toFixed(2).padStart(5, "0");
+}
+function parseTime(str) {
+  str = str.trim();
+  if (!str) return NaN;
+  const parts = str.split(":").map(Number);
+  if (parts.some(isNaN)) return NaN;
+  return parts.reduce((acc, v) => acc * 60 + v, 0);
+}
+
+// ---------- status
+function setDirty(v) {
+  dirty = v;
+  $("status").textContent = v ? "Unsaved changes" : "Saved";
+  $("status").className = v ? "dirty" : "";
+}
+function flash(msg) { $("status").textContent = msg; $("status").className = ""; }
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok || data.error) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// ---------- rendering the list
+function validate() {
+  list.querySelectorAll(".cue").forEach((el, i) => {
+    const c = cues[i], next = cues[i + 1];
+    const bad = !(c.end > c.start) || (next && c.end > next.start + 0.001);
+    el.classList.toggle("bad", bad);
+    el.title = bad ? (c.end > c.start ? "Overlaps the next cue" : "Ends before it starts") : "";
+  });
+}
+
+function renderList() {
+  list.innerHTML = "";
+  if (!cues.length) { list.innerHTML = '<div class="empty">No subtitles</div>'; return; }
+  cues.forEach((c, i) => list.appendChild(cueEl(c, i)));
+  validate();
+  highlight(true);
+}
+
+function cueEl(c, i) {
+  const el = document.createElement("div");
+  el.className = "cue";
+
+  const num = document.createElement("div");
+  num.className = "num"; num.textContent = i + 1; num.title = "Jump to this cue";
+  num.onclick = () => { video.currentTime = c.start + 0.01; video.play(); };
+
+  const times = document.createElement("div");
+  times.className = "times";
+  for (const key of ["start", "end"]) {
+    const row = document.createElement("div"); row.className = "t";
+    const inp = document.createElement("input"); inp.type = "text"; inp.value = fmt(c[key]);
+    inp.onchange = () => {
+      const v = parseTime(inp.value);
+      if (isNaN(v)) { inp.value = fmt(c[key]); return; }
+      c[key] = v; inp.value = fmt(v); setDirty(true); validate();
+    };
+    const btn = document.createElement("button");
+    btn.textContent = key === "start" ? "⇤" : "⇥";
+    btn.title = key === "start" ? "Start = current playback time" : "End = current playback time";
+    btn.onclick = () => { c[key] = +video.currentTime.toFixed(3); inp.value = fmt(c[key]); setDirty(true); validate(); };
+    row.append(inp, btn); times.appendChild(row);
+  }
+
+  const texts = document.createElement("div"); texts.className = "texts";
+  for (const key of ["text", "translation"]) {
+    const ta = document.createElement("textarea");
+    ta.rows = 1; ta.value = c[key] || "";
+    ta.placeholder = key === "text" ? "Original" : "Translation";
+    if (key === "translation") ta.className = "tr";
+    ta.oninput = () => { c[key] = ta.value; setDirty(true); updateOverlay(); };
+    texts.appendChild(ta);
+  }
+
+  const acts = document.createElement("div"); acts.className = "acts";
+  const mk = (label, title, fn) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.onclick = fn; acts.appendChild(b); return b; };
+  const rt = mk("Retranslate", "Translate this cue again with the model", async () => {
+    rt.disabled = true; rt.textContent = "Translating…";
+    try {
+      const context = cues.slice(Math.max(0, i - 5), i).map(x => x.text).join("\n");
+      const { translations } = await api("/api/translate", { texts: [c.text], context });
+      c.translation = translations[0];
+      texts.children[1].value = c.translation; setDirty(true); updateOverlay();
+    } catch (e) { alert("Translation failed: " + e.message); }
+    rt.disabled = false; rt.textContent = "Retranslate";
+  });
+  mk("+ Insert below", "Insert a new cue after this one", () => {
+    const next = cues[i + 1];
+    const start = c.end, end = next ? Math.max(start + 0.1, next.start) : start + 2;
+    cues.splice(i + 1, 0, { start, end: Math.min(end, start + 3), text: "", translation: "" });
+    setDirty(true); renderList();
+  });
+  if (i < cues.length - 1) mk("Merge next", "Merge the next cue into this one", () => {
+    const n = cues[i + 1];
+    const joinWith = (a, b, cjk) => !a ? b : !b ? a : a + (cjk ? "" : " ") + b;
+    c.end = n.end;
+    c.text = joinWith(c.text, n.text, /[㐀-鿿]$/.test(c.text));
+    c.translation = joinWith(c.translation, n.translation, isCjkTarget);
+    cues.splice(i + 1, 1); setDirty(true); renderList();
+  });
+  mk("Delete", "Delete this cue", () => { cues.splice(i, 1); setDirty(true); renderList(); });
+
+  el.append(num, times, texts, acts);
+  return el;
+}
+
+// ---------- playback sync + preview overlay
+function currentIdx() {
+  const t = video.currentTime;
+  return cues.findIndex(c => t >= c.start && t < c.end);
+}
+function highlight(force) {
+  const idx = currentIdx();
+  if (idx === activeIdx && !force) return;
+  activeIdx = idx;
+  list.querySelectorAll(".cue").forEach((el, i) => el.classList.toggle("active", i === idx));
+  if (idx >= 0 && $("follow").checked && !video.paused) {
+    const el = list.children[idx];
+    const ae = document.activeElement;
+    if (!(ae && el.contains(ae))) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  updateOverlay();
+}
+// Same wrapping as src/subtitles.py so the preview breaks lines where the video will.
+const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/;
+const NO_START = new Set("，。！？、；：）」』】》,.!?;:)%");
+const CJK_EM = 0.74, OTHER_EM = 0.38;
+const textWidth = (t) => { let w = 0; for (const ch of t) w += WIDE.test(ch) ? CJK_EM : OTHER_EM; return w; };
+function wrapText(text, size, maxPx) {
+  if (text.includes("\n"))
+    return text.split("\n").filter(p => p.trim()).map(p => wrapText(p, size, maxPx)).join("\n");
+  const maxEm = maxPx / size, W = textWidth(text);
+  if (W <= maxEm) return text;
+  const tokens = text.match(/[A-Za-z0-9'’\-.]+|\s+|[\s\S]/g) || [];
+  const n = Math.ceil(W / maxEm), target = W / n;
+  const lines = []; let cur = "";
+  for (const tok of tokens) {
+    const space = /^\s+$/.test(tok);
+    if (space && !cur) continue;
+    const next = cur + tok;
+    const breakable = cur.trim() && !space && !NO_START.has(tok[0]);
+    if (breakable && (textWidth(next) > maxEm ||
+        (lines.length < n - 1 && Math.abs(textWidth(cur) - target) < Math.abs(textWidth(next) - target)))) {
+      lines.push(cur.trimEnd()); cur = tok;
+    } else cur = next;
+  }
+  if (cur.trim()) lines.push(cur.trimEnd());
+  return lines.join("\n");
+}
+
+// libass sizes fonts so the line height equals the font size; in the browser a CJK glyph is
+// 1 em wide, in libass ~0.71 x size. Scale the preview font accordingly.
+const LIBASS_EM = 0.71;
+function updateOverlay() {
+  overlay.innerHTML = "";
+  const c = cues[currentIdx()];
+  if (!c || !style) return;
+  const mode = $("mode").value;
+  const scale = Math.min(video.clientWidth / style.width, video.clientHeight / style.height);
+  const picLeft = (video.clientWidth - style.width * scale) / 2;
+  const picTop = Math.max(0, (video.clientHeight - style.height * scale) / 2);
+  overlay.style.left = overlay.style.right = (picLeft + style.marginH * scale) + "px";
+  overlay.style.bottom = (picTop + style.marginV * scale) + "px";
+
+  const pad = style.box ? style.boxPaddingX : style.outline;
+  const maxPx = style.width - 2 * Math.max(style.marginH, pad + style.width * 0.02);
+  const plate = document.createElement("div");
+  plate.className = "plate";
+  plate.style.fontFamily = `"${style.font}", "PingFang SC", sans-serif`;
+  if (style.box) {
+    const h = style.boxColor.replace("#", ""), rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+    plate.style.background = `rgba(${rgb.join(",")},${style.boxOpacity})`;
+    plate.style.padding = `${style.boxPaddingY * scale}px ${style.boxPaddingX * scale}px`;
+  }
+  const addLines = (text, color, size, bold) => {
+    const wrapped = wrapText(text, size * (bold ? 1.03 : 1), maxPx);
+    for (const t of wrapped.split("\n")) {
+      const d = document.createElement("div");
+      d.className = "ln"; d.textContent = t; d.style.color = color;
+      d.style.fontSize = (size * scale * LIBASS_EM) + "px";
+      d.style.lineHeight = (size * scale) + "px";
+      d.style.fontWeight = bold ? "700" : "400";
+      if (!style.box && style.outline > 0) {
+        const o = Math.max(0.5, style.outline * scale);
+        d.style.textShadow = [[o,0],[-o,0],[0,o],[0,-o],[o,o],[-o,-o],[o,-o],[-o,o]]
+          .map(([x, y]) => `${x}px ${y}px 0 #000`).join(",") + `, 0 ${o}px ${o * 2}px rgba(0,0,0,.5)`;
+      }
+      plate.appendChild(d);
+    }
+  };
+  const origSize = mode === "bilingual" ? style.base * style.secondaryScale : style.base;
+  const orig = () => addLines(c.text, style.color, origSize, style.bold);
+  const tr = () => addLines(c.translation || "(no translation)", style.translationColor, style.base, style.translationBold);
+  if (mode === "original") orig();
+  else if (mode === "translation") tr();
+  else if (style.translationFirst) { tr(); orig(); }
+  else { orig(); tr(); }
+  overlay.appendChild(plate);
+}
+
+// ---------- style panel
+const styleGrid = $("styleGrid");
+let styleTimer = null, stylePending = null, styleSaving = Promise.resolve();
+const settingValue = (key) => {
+  // Show the effective pixel value when the saved setting is "auto" (null).
+  const st = style.settings[key];
+  if (st !== null && st !== undefined) return st;
+  return { font_size: style.base, margin_v: style.marginV, margin_h: style.marginH,
+           box_padding: style.boxPaddingY, box_padding_x: style.boxPaddingX }[key];
+};
+function syncStyleControls() {
+  for (const el of styleGrid.querySelectorAll("[data-key]")) {
+    if (el === document.activeElement) continue;
+    const v = settingValue(el.dataset.key);
+    if (el.type === "checkbox") el.checked = !!v;
+    else el.value = v ?? "";
+  }
+  styleGrid.querySelector('[data-key="margin_v"][type=range]').max = Math.round(style.height * 0.6);
+  styleGrid.querySelector('[data-key="margin_h"][type=range]').max = Math.round(style.width * 0.35);
+  const mode = $("mode").value;
+  styleGrid.querySelectorAll(".bi").forEach(e => e.classList.toggle("dim", mode !== "bilingual"));
+  styleGrid.querySelectorAll(".bx").forEach(e => e.classList.toggle("dim", !style.box));
+  styleGrid.querySelectorAll(".ol").forEach(e => e.classList.toggle("dim", style.box));
+}
+function queueStyle(key, value) {
+  stylePending = { ...(stylePending || {}), [key]: value };
+  if (key === "douyin") Object.assign(stylePending, { margin_v: null, margin_h: null }); // let the preset apply
+  $("styleStatus").textContent = "Saving…";
+  clearTimeout(styleTimer);
+  styleTimer = setTimeout(flushStyle, 150);
+}
+function flushStyle() {
+  clearTimeout(styleTimer);
+  if (!stylePending) return styleSaving;
+  const settings = stylePending; stylePending = null;
+  styleSaving = styleSaving.then(() => api("/api/style", { settings }))
+    .then(({ style: st }) => { style = st; syncStyleControls(); updateOverlay();
+                               $("styleStatus").textContent = stylePending ? "Saving…" : "· Saved"; })
+    .catch(e => { $("styleStatus").textContent = "· Save failed: " + e.message; });
+  return styleSaving;
+}
+styleGrid.addEventListener("input", (e) => {
+  const el = e.target, key = el.dataset.key;
+  if (!key) return;
+  let v = el.type === "checkbox" ? el.checked : el.value;
+  if (el.type === "range" || el.type === "number") {
+    if (v === "") v = null; else v = Number(v);
+    // Mirror range <-> number box.
+    const twin = el.dataset.num ? $(el.dataset.num)
+      : styleGrid.querySelector(`[data-num="${el.id}"]`);
+    if (twin && v !== null) twin.value = v;
+  }
+  queueStyle(key, v);
+});
+api("/api/fonts").then(({ fonts }) => {
+  $("fontList").innerHTML = "";
+  for (const f of fonts) { const o = document.createElement("option"); o.value = f; $("fontList").appendChild(o); }
+}).catch(() => {});
+video.addEventListener("timeupdate", () => highlight(false));
+video.addEventListener("seeked", () => highlight(true));
+window.addEventListener("resize", updateOverlay);
+video.addEventListener("loadedmetadata", updateOverlay);
+$("mode").onchange = () => { updateOverlay(); syncStyleControls(); };
+
+// ---------- save / load
+async function load() {
+  const data = await api("/api/cues");
+  cues = data.cues; style = data.style;
+  isCjkTarget = /^(zh|ja|ko)/i.test(data.target);
+  $("mode").value = data.mode;
+  $("meta").textContent = `${data.video} · ${data.language} → ${data.target} · ${cues.length} cues`;
+  renderList(); setDirty(false); syncStyleControls();
+}
+async function save() {
+  cues.sort((a, b) => a.start - b.start);
+  const data = await api("/api/cues", { cues });
+  cues = data.cues; renderList(); setDirty(false);
+  $("meta").textContent = $("meta").textContent.replace(/\d+ cues$/, cues.length + " cues");
+}
+$("saveBtn").onclick = () => save().catch(e => alert("Save failed: " + e.message));
+
+// ---------- find & replace
+$("replaceBtn").onclick = () => {
+  const find = $("findText").value, repl = $("replText").value, scope = $("findScope").value;
+  if (!find) return;
+  const keys = scope === "both" ? ["text", "translation"] : [scope];
+  let n = 0;
+  for (const c of cues) for (const k of keys) {
+    const parts = (c[k] || "").split(find);
+    if (parts.length > 1) { n += parts.length - 1; c[k] = parts.join(repl); }
+  }
+  if (n) { setDirty(true); renderList(); }
+  flash(`Replaced ${n} occurrence${n === 1 ? "" : "s"}` + (n ? " (unsaved)" : ""));
+};
+
+// ---------- retranslate all
+$("retransAllBtn").onclick = async () => {
+  if (!confirm("Retranslate every cue with the model? Translations you edited by hand will be overwritten.")) return;
+  const btn = $("retransAllBtn"); btn.disabled = true; btn.textContent = "Translating…";
+  try {
+    const { translations } = await api("/api/translate", { texts: cues.map(c => c.text) });
+    translations.forEach((t, i) => cues[i].translation = t);
+    setDirty(true); renderList();
+  } catch (e) { alert("Translation failed: " + e.message); }
+  btn.disabled = false; btn.textContent = "Retranslate all";
+};
+
+// ---------- render video
+$("renderBtn").onclick = async () => {
+  const btn = $("renderBtn"), log = $("renderLog");
+  btn.disabled = true;
+  try {
+    if (dirty) await save();
+    await flushStyle();
+    await api("/api/render", { mode: $("mode").value, soft: $("soft").checked });
+    log.textContent = "Rendering video…";
+    while (true) {
+      await new Promise(r => setTimeout(r, 1000));
+      const job = await api("/api/render");
+      if (job.running) continue;
+      if (job.error) throw new Error(job.error);
+      log.innerHTML = "";
+      const a = document.createElement("a");
+      a.href = "/output/" + encodeURIComponent(job.output); a.target = "_blank"; a.textContent = job.output;
+      log.append("Done: ", a, document.createElement("br"), "Saved in the output folder.");
+      break;
+    }
+  } catch (e) { log.textContent = "Failed: " + e.message; }
+  btn.disabled = false;
+};
+
+// ---------- keyboard
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); $("saveBtn").click(); return; }
+  const tag = document.activeElement?.tagName;
+  if (e.key === " " && !["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(tag)) {
+    e.preventDefault(); video.paused ? video.play() : video.pause();
+  }
+});
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+load().catch(e => { list.innerHTML = ""; flash("Failed to load: " + e.message); });
+</script>
+</body>
+</html>

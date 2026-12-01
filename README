@@ -1,0 +1,86 @@
+# Captioning
+
+Add subtitles to a video, with optional translation:
+
+1. **Transcribe** the speech with Whisper (`openai/whisper-large-v3-turbo`).
+2. **Translate** the subtitles with an LLM (`openai/gpt-oss-120b` or `deepseek-ai/DeepSeek-V4.1-Flash`).
+3. **Review and fix** the text, timing and style in a local browser editor (optional).
+4. **Render** the video with ffmpeg, either with the subtitles burned in or as a subtitle track that can be switched on and off.
+
+The models are called through the ScaDS.AI LLM API (OpenAI-compatible).
+
+## Setup
+
+You need Python 3.10+ and ffmpeg with libass (`brew install ffmpeg` on macOS).
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # then fill in SCADS_API_URL and SCADS_API_KEY
+```
+
+## Usage
+
+Run all commands from the project root.
+
+```bash
+# Original language + Chinese translation (the default)
+python -m src data/video.mp4
+
+# Choose what is shown: original | bilingual | translation
+python -m src data/video.mp4 --mode translation --target-lang zh
+
+# Use a different translation model
+python -m src data/video.mp4 --translate-model deepseek-ai/DeepSeek-V4.1-Flash
+
+# Open the editor to fix text, timing and style before rendering
+python -m src data/video.mp4 --edit
+```
+
+Results are written to `output/<video name>/`: the video (`.mp4`) plus `.srt` and `.ass` subtitle files.
+
+Run `python -m src --help` to see all options.
+
+## Editor
+
+`--edit` opens a page at http://127.0.0.1:8765 where you can:
+
+- play the video with a live subtitle preview
+- edit the original text, the translation and the start/end times of each subtitle
+- find and replace across all subtitles (useful for fixing misheard names), retranslate one subtitle or all of them, and add, merge or delete subtitles
+- change the font, size, colours, position and background plate
+- render the video in any mode
+
+To force a line break, press Enter in a text box.
+
+## Common options
+
+| Option | Purpose |
+|---|---|
+| `--mode original\|bilingual\|translation` | Which subtitles to show |
+| `--target-lang zh` | Translation language (`en`, `de`, `ja`, ...) |
+| `--source-lang en` | Language hint for Whisper (default: auto-detect) |
+| `--font-size`, `--font`, `--translation-color`, `--translation-bold` | Text style |
+| `--box`, `--box-opacity`, `--box-padding-x`, `--box-padding` | Semi-transparent background plate |
+| `--margin-v`, `--margin-h` | Distance from the bottom edge / side margins, in pixels |
+| `--douyin` | Keep subtitles clear of the Douyin/TikTok caption bar and side buttons |
+| `--soft` | Add a subtitle track instead of burning in (fast, no re-encode) |
+| `--subs-only` | Write only the `.srt` / `.ass` files |
+
+## Saved state
+
+Each video's folder in `output/` keeps your work, so running the tool again does not redo or overwrite it:
+
+| File | Contents |
+|---|---|
+| `transcript.json` | Whisper result, reused on later runs (`--retranscribe` to redo) |
+| `cues.<lang>.json` | The subtitles with your edits; every render uses this file. `--reset` rebuilds it from the transcript; `--retranslate` keeps your original-language text and redoes the translation |
+| `style.json` | Style settings from the editor; command-line flags override them |
+
+The `.srt` and `.ass` files are regenerated on every render, so make edits in the editor or in `cues.<lang>.json`.
+
+## Limitations
+
+- The Whisper API only returns timestamps for whole speech segments, which can be up to ~30 s long. Long segments are split at punctuation and the time is divided by text length, so a subtitle can be slightly off when the speaker changes pace. Fix it in the editor.
+- Names and places are often misheard or translated inconsistently. Check them before publishing.
